@@ -13,7 +13,7 @@ This code is an early work in progress and I am a novice at Emacs Lisp. Polite s
 
 The font-lock queries embedded in ~roc-ts-queries.el~ come from the
 ~queries-generated/emacs/queries/highlights.scm~ file in tree-sitter-roc tag
-~2026-10-20.02~. Keep that tag in step with the Roc grammar pin in
+~2026-11-02.01~. Keep that tag in step with the Roc grammar pin in
 ~roc-ts-mode.el~. To regenerate from a checkout of that exact tag, evaluate
 this in Emacs from the ~roc-ts-mode~ checkout (replace the grammar checkout
 path with your own):
@@ -24,7 +24,7 @@ path with your own):
  (expand-file-name "queries-generated/emacs/queries/highlights.scm"
                    "/path/to/tree-sitter-roc/")
  (expand-file-name "roc-ts-queries.el" default-directory)
- "2026-10-20.02")
+ "2026-11-02.01")
 #+end_src
 
 The script checks the tag against the pin and verifies that the source bytes
@@ -117,17 +117,30 @@ Add the following to ~config.el~ (use ~M-x doom/goto-private-config-file~, typic
 
   (set-popup-rule! (rx bol "*roc-ts-repl") :size 0.3)
 
-  ;; Setup the LSP support:
-  ;; For this to work, you'll need roc_language_server, which is distributed in
-  ;; Roc releases, in your PATH.
-  (when (modulep! :tools lsp +eglot)
-    (set-eglot-client! 'roc-ts-mode '("roc_language_server")))
-  (add-hook 'roc-ts-mode-local-vars-hook #'lsp!)
+  ;; Language server: `roc experimental-lsp'.
+  (when (modulep! :tools lsp)
+    (if (modulep! :tools lsp +eglot)
+        (set-eglot-client! 'roc-ts-mode
+                           (lambda (&rest _)
+                             (list roc-ts-program "experimental-lsp")))
+      ;; lsp-mode's built-in Roc client runs `roc_language_server', which
+      ;; current Roc releases do not include.
+      (after! lsp-roc
+        (lsp-register-client
+         (make-lsp-client
+          :new-connection (lsp-stdio-connection
+                           (lambda () (list roc-ts-program "experimental-lsp")))
+          :activation-fn (lsp-activate-on "roc")
+          :major-modes '(roc-ts-mode)
+          :server-id 'roc_language_server))))
+    (add-hook 'roc-ts-mode-local-vars-hook #'lsp! 'append))
 
   ;; Formatting
-  (set-formatter! 'roc-ts-format '("roc" "fmt" "--stdin") :modes '(roc-ts-mode))
-  (setq-hook! 'roc-ts-mode-local-vars-hook
-    +format-with 'roc-ts-format)
+  (when (modulep! :editor format)
+    (set-formatter! 'roc-ts-format '(roc-ts-program "fmt" "--stdin")
+      :modes '(roc-ts-mode))
+    (setq-hook! 'roc-ts-mode-local-vars-hook
+      +format-with 'roc-ts-format))
 
   ;; Keywords that should trigger electric indentation
   (set-electric! 'roc-ts-mode :words '("else"))
@@ -178,17 +191,20 @@ Tree sitter is used to make some basic indentation rules that aim to be consiste
 
 NOTE: If you're using Doom Emacs, the recommended configuration above already supports this.
 
-You'll need ~roc_language_server~, which is distributed in Roc releases, in your ~PATH~.
+The language server is the ~roc experimental-lsp~ subcommand of the Roc CLI.
+The examples below run the executable in ~roc-ts-program~. The server needs no
+initialization options.
 
 *** Option 1: Eglot
 
 Emacs 29 comes with a built-in LSP client called Eglot. To integrate with it, add the following to your configuration:
 
 #+begin_src emacs-lisp :noeval
-(with-eval-after-load 'roc-ts-mode
-  (require 'eglot)
-  (add-to-list 'eglot-server-programs '(roc-ts-mode "roc_language_server"))
-  (add-hook 'roc-ts-mode-hook #'eglot-ensure))
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               `(roc-ts-mode . ,(lambda (&rest _)
+                                  (list roc-ts-program "experimental-lsp")))))
+(add-hook 'roc-ts-mode-hook #'eglot-ensure)
 #+end_src
 
 *** Option 2: LSP Mode
@@ -196,8 +212,39 @@ Emacs 29 comes with a built-in LSP client called Eglot. To integrate with it, ad
 First, [[https://emacs-lsp.github.io/lsp-mode/page/installation/][install lsp-mode]] if you haven't. Then add the following to your configuration:
 
 #+begin_src emacs-lisp :noeval
+(with-eval-after-load 'lsp-roc
+  (lsp-register-client
+   (make-lsp-client
+    :new-connection (lsp-stdio-connection
+                     (lambda () (list roc-ts-program "experimental-lsp")))
+    :activation-fn (lsp-activate-on "roc")
+    :major-modes '(roc-ts-mode)
+    :server-id 'roc_language_server)))
 (add-hook 'roc-ts-mode-hook #'lsp-deferred)
 #+end_src
+
+**** lsp-mode client override
+
+lsp-mode includes a Roc client in ~clients/lsp-roc.el~. That client runs the
+~roc_language_server~ executable. Current Roc releases do not include that
+executable. The language server is the ~roc experimental-lsp~ subcommand.
+
+The ~lsp-register-client~ form above replaces the built-in client:
+
+- It runs ~roc experimental-lsp~ with the executable in ~roc-ts-program~.
+- It uses the server ID ~roc_language_server~. lsp-mode stores clients by
+  server ID, so the override replaces the built-in client. lsp-mode does not
+  start 2 Roc clients.
+- ~with-eval-after-load 'lsp-roc~ registers the override after lsp-mode
+  registers the built-in client.
+
+The Doom configuration above contains the same override for configurations
+without ~+eglot~.
+
+[[https://github.com/emacs-lsp/lsp-mode/pull/5135][lsp-mode PR #5135]] changes the
+built-in client to run ~roc experimental-lsp~. Remove the override when your
+installed lsp-mode contains that change. To check, open ~lsp-roc.el~ with
+~M-x find-library RET lsp-roc RET~ and find the ~lsp-stdio-connection~ command.
 
 ** Roc CLI commands
 
