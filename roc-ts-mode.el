@@ -39,6 +39,7 @@
 (require 'hideshow)
 (require 'newcomment)
 (require 'roc-ts-queries)
+(require 'roc-ts-cli)
 
 ;;;; Custom variables
 
