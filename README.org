@@ -13,7 +13,7 @@ This code is an early work in progress and I am a novice at Emacs Lisp. Polite s
 
 The font-lock queries embedded in ~roc-ts-queries.el~ come from the
 ~queries-generated/emacs/queries/highlights.scm~ file in tree-sitter-roc tag
-~2026-11-02.01~. Keep that tag in step with the Roc grammar pin in
+~2026-12-18.01~. Keep that tag in step with the Roc grammar pin in
 ~roc-ts-mode.el~. To regenerate from a checkout of that exact tag, evaluate
 this in Emacs from the ~roc-ts-mode~ checkout (replace the grammar checkout
 path with your own):
@@ -24,7 +24,7 @@ path with your own):
  (expand-file-name "queries-generated/emacs/queries/highlights.scm"
                    "/path/to/tree-sitter-roc/")
  (expand-file-name "roc-ts-queries.el" default-directory)
- "2026-11-02.01")
+ "2026-12-18.01")
 #+end_src
 
 The script checks the tag against the pin and verifies that the source bytes

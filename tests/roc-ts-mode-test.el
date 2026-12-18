@@ -567,6 +567,76 @@ font-lock rules were ported to the new grammar."
     (should (eq (get-text-property (match-beginning 0) 'face)
                 'font-lock-variable-name-face))))
 
+(ert-deftest roc-ts-font-lock-incomplete-match-branches ()
+  "Keep highlighting inside and after a match whose branches are incomplete."
+  (dolist (case '(("empty" "match x {\n    }\n" nil)
+                  ("pattern-only" "match x {\n        Ok(a),\n    }\n" ("a"))
+                  ("mixed" "match x {\n        Ok(a),\n        Err(e) => e\n        [first, .. as rest]\n    }\n"
+                   ("a" "e" "first" "rest"))))
+    (with-temp-buffer
+      (insert "f = |x| {\n    y = " (nth 1 case) "    z = y\n    z\n}\n")
+      (let ((treesit-font-lock-level 4))
+        (roc-ts-mode))
+      (font-lock-ensure)
+      (should-not (treesit-search-subtree (treesit-buffer-root-node) "ERROR"))
+      (should (equal (and (nth 2 case) t)
+                     (and (treesit-search-subtree (treesit-buffer-root-node)
+                                                  "incomplete_match_branch")
+                          t)))
+      (dolist (name (nth 2 case))
+        (goto-char (point-min))
+        (search-forward "match x")
+        (re-search-forward (concat "\\_<" name "\\_>"))
+        (should (eq (get-text-property (match-beginning 0) 'face)
+                    'font-lock-variable-use-face)))
+      (goto-char (point-min))
+      (search-forward "match")
+      (should (eq (get-text-property (match-beginning 0) 'face)
+                  'font-lock-keyword-face))
+      (search-forward "}")
+      (should (eq (get-text-property (match-beginning 0) 'face)
+                  'font-lock-bracket-face))
+      (search-forward "z = y")
+      (should (eq (get-text-property (match-beginning 0) 'face)
+                  'font-lock-variable-name-face))
+      (should (eq (get-text-property (- (match-end 0) 3) 'face)
+                  'font-lock-misc-punctuation-face)))))
+
+(ert-deftest roc-ts-list-pattern-spread-associations ()
+  "Attach a spread name only when it follows `..' or `.. as'."
+  (with-temp-buffer
+    (insert "f = |x| {\n    match x {\n"
+            "        [first, ..rest] => rest\n"
+            "        [.., last] => last\n"
+            "        [.. as tail] => tail\n"
+            "    }\n}\n")
+    (let ((treesit-font-lock-level 4))
+      (roc-ts-mode))
+    (font-lock-ensure)
+    (should-not (treesit-search-subtree (treesit-buffer-root-node) "ERROR"))
+    (dolist (case '(("..rest]" "rest") ("..," nil) (".. as tail]" "tail")))
+      (goto-char (point-min))
+      (search-forward (car case))
+      (let* ((spread (treesit-parent-until
+                      (treesit-node-at (match-beginning 0))
+                      (lambda (node)
+                        (equal (treesit-node-type node) "spread_pattern"))
+                      t))
+             (name (treesit-search-subtree spread "\\`identifier\\'")))
+        (should spread)
+        (should (equal (and name (treesit-node-text name t)) (nth 1 case)))))
+    (goto-char (point-min))
+    (search-forward "..,")
+    (search-forward "last")
+    (should (equal (treesit-node-type
+                    (treesit-node-parent (treesit-node-at (match-beginning 0))))
+                   "identifier_pattern"))
+    (dolist (name '("rest" "last" "tail"))
+      (goto-char (point-min))
+      (search-forward (concat name "]"))
+      (should (eq (get-text-property (match-beginning 0) 'face)
+                  'font-lock-variable-use-face)))))
+
 (ert-deftest roc-ts-font-lock-tag-union-payload-types ()
   "Tag constructors and their payload types have distinct faces."
   (with-temp-buffer
