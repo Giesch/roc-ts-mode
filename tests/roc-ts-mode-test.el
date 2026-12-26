@@ -791,6 +791,25 @@ font-lock rules were ported to the new grammar."
           (should (eq (get-text-property (1- (point)) 'face)
                       (cdr entry))))))))
 
+(ert-deftest roc-ts-font-lock-boolean-operators ()
+  "Word operators use the keyword face; symbolic operators do not."
+  (dolist (level '(3 4))
+    (with-temp-buffer
+      (insert "both = a and b\neither = a == 1 or b\n")
+      (let ((treesit-font-lock-level level))
+        (roc-ts-mode))
+      (font-lock-ensure)
+      (should-not (treesit-query-capture (treesit-buffer-root-node)
+                                        '((ERROR) @error)))
+      (dolist (entry `(("and" . font-lock-keyword-face)
+                       ("==" . ,(and (= level 4) 'font-lock-operator-face))
+                       ("or" . font-lock-keyword-face)))
+        (goto-char (point-min))
+        (re-search-forward (format " \\(%s\\) " (regexp-quote (car entry))))
+        (dotimes (offset (length (car entry)))
+          (should (eq (get-text-property (+ (match-beginning 1) offset) 'face)
+                      (cdr entry))))))))
+
 (provide 'roc-ts-mode-test)
 ;;; roc-ts-mode-test.el ends here
 
